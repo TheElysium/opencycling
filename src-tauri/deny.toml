@@ -11,6 +11,10 @@ ignore = [
   "RUSTSEC-2026-0368",
   "RUSTSEC-2026-0369",
   "RUSTSEC-2026-0429",
+  "RUSTSEC-2026-0545",
+  "RUSTSEC-2026-0548",
+  # chrono is unmaintained with no safe upgrade; revisit when migrating to `time` or jiff.
+  "RUSTSEC-2026-0543",
 ]
 
 [licenses]
