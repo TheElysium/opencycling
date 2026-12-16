@@ -46,9 +46,34 @@ describe('autoConnectCandidates', () => {
     const result = autoConnectCandidates(devices, {
       trainer: { id: 't-id', name: 'Other' },
       hrm: { id: 'h-id', name: 'Other' },
+      cadence: null,
     });
     expect(result.trainer).toBe(devices[0]);
     expect(result.hrm).toBe(devices[1]);
+  });
+
+  it('matches the cadence sensor independently of the other kinds', () => {
+    const devices = [
+      dev('t-id', 'D500', 'Trainer'),
+      dev('c-id', 'DuoTrap S 123456', 'Cadence'),
+    ];
+    const result = autoConnectCandidates(devices, {
+      trainer: null,
+      hrm: null,
+      cadence: { id: 'c-id', name: 'DuoTrap S 123456' },
+    });
+    expect(result.cadence).toBe(devices[1]);
+    expect(result.trainer).toBeNull();
+  });
+
+  it('cadence known does not match an hrm device', () => {
+    const devices = [dev('id-1', 'Polar H10', 'Hrm')];
+    const result = autoConnectCandidates(devices, {
+      trainer: null,
+      hrm: null,
+      cadence: { id: 'id-1', name: 'Polar H10' },
+    });
+    expect(result.cadence).toBeNull();
   });
 
   it('returns null for unmatched kinds', () => {
@@ -56,6 +81,7 @@ describe('autoConnectCandidates', () => {
     const result = autoConnectCandidates(devices, {
       trainer: { id: 'nope', name: 'nope' },
       hrm: { id: 'h-id', name: 'Polar H10' },
+      cadence: null,
     });
     expect(result.trainer).toBeNull();
     expect(result.hrm).toBeNull();
@@ -66,6 +92,7 @@ describe('autoConnectCandidates', () => {
     const result = autoConnectCandidates(devices, {
       trainer: { id: 'id-1', name: 'Polar H10' },
       hrm: null,
+      cadence: null,
     });
     expect(result.trainer).toBeNull();
     expect(result.hrm).toBeNull();

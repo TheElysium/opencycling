@@ -19,8 +19,9 @@ export function autoConnectCandidates(
   known: {
     trainer: KnownDevice;
     hrm: KnownDevice;
+    cadence: KnownDevice;
   },
-): { trainer: DeviceInfo | null; hrm: DeviceInfo | null } {
+): { trainer: DeviceInfo | null; hrm: DeviceInfo | null; cadence: DeviceInfo | null } {
   return {
     trainer: matchKnownDevice(
       devices.filter((d) => d.kind === 'Trainer'),
@@ -29,6 +30,10 @@ export function autoConnectCandidates(
     hrm: matchKnownDevice(
       devices.filter((d) => d.kind === 'Hrm'),
       known.hrm,
+    ),
+    cadence: matchKnownDevice(
+      devices.filter((d) => d.kind === 'Cadence'),
+      known.cadence,
     ),
   };
 }

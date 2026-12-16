@@ -2,19 +2,25 @@
   import { onMount } from 'svelte';
   import { fade, slide } from 'svelte/transition';
   import { goto } from '$app/navigation';
-  import { Search, LoaderCircle, Plug2, Heart, Activity, Gauge } from '@lucide/svelte';
+  import { Search, LoaderCircle, Plug2, Heart, Activity, RotateCw, Gauge } from '@lucide/svelte';
   import { commands, type DeviceInfo, type KnownDevices } from '#lib/bindings';
   import { ble, disconnectDevice, type DeviceKind, type DeviceStatus, type ReconnectState } from '#lib/ble.svelte';
   import { autoConnectCandidates } from '#lib/devices';
   import { toMessage } from '#lib/format';
   import TodayCard from '#lib/components/TodayCard.svelte';
 
-  let trainerId  = $state<string | null>(null);
-  let hrmId      = $state<string | null>(null);
+  const KINDS: DeviceKind[] = ['Trainer', 'Hrm', 'Cadence'];
+  let deviceIds  = $state<Record<DeviceKind, string | null>>({ Trainer: null, Hrm: null, Cadence: null });
   let scanning   = $state(false);
   let scanError  = $state<string | null>(null);
   let known      = $state<KnownDevices | null>(null);
-  let autoConnecting = $state({ trainer: false, hrm: false });
+  let autoConnecting = $state<Record<DeviceKind, boolean>>({ Trainer: false, Hrm: false, Cadence: false });
+
+  const CONNECT_COMMANDS: Record<DeviceKind, (id: string) => Promise<null>> = {
+    Trainer: (id) => commands.connectTrainer(id),
+    Hrm: (id) => commands.connectHrm(id),
+    Cadence: (id) => commands.connectCadence(id),
+  };
 
   const statusLabels: Record<DeviceStatus, string> = {
     scanning:     'Scanning…',
@@ -36,7 +42,7 @@
 
   // Live reconnect state overrides the generic label/color on the device cards
   // ("reconnected" lingers ~1.8 s in the store, then clears itself). Shared by the
-  // trainer and HRM cards so both devices surface the same wording and Retry.
+  // device cards so every device surfaces the same wording and Retry.
   function reconnectText(r: ReconnectState, status: DeviceStatus, auto = false): string {
     if (status === 'connecting' && auto) return 'Auto-connecting…';
     if (r?.status === 'reconnecting') return r.attempt > 0 ? `Reconnecting (attempt ${r.attempt})…` : 'Reconnecting…';
@@ -52,44 +58,32 @@
     return statusColor(status);
   }
 
+  function applyScanResult(kind: DeviceKind, found: DeviceInfo | undefined) {
+    if (found) {
+      deviceIds[kind] = found.id;
+      ble.setName(kind, found.name);
+      if (ble.statusOf(kind) !== 'connected') ble.setStatus(kind, 'detected');
+    } else if (ble.statusOf(kind) !== 'connected') {
+      ble.setStatus(kind, 'not_found');
+    }
+  }
+
   async function scanDevices() {
     scanning = true;
     scanError = null;
-    ble.trainerError = null;
-    ble.hrmError = null;
 
-    if (ble.trainerStatus !== 'connected') {
-      ble.trainerStatus = 'scanning';
-      ble.trainerName = null;
-      trainerId = null;
-    }
-    if (ble.hrmStatus !== 'connected') {
-      ble.hrmStatus = 'scanning';
-      ble.hrmName = null;
-      hrmId = null;
+    for (const kind of KINDS) {
+      ble.setError(kind, null);
+      if (ble.statusOf(kind) !== 'connected') {
+        ble.setStatus(kind, 'scanning');
+        ble.setName(kind, null);
+        deviceIds[kind] = null;
+      }
     }
 
     try {
       const devices = await commands.scanDevices();
-      const trainer = devices.find(d => d.kind === 'Trainer');
-      const hrm     = devices.find(d => d.kind === 'Hrm');
-
-      if (trainer) {
-        trainerId = trainer.id;
-        ble.trainerName = trainer.name;
-        if (ble.trainerStatus !== 'connected') ble.trainerStatus = 'detected';
-      } else if (ble.trainerStatus !== 'connected') {
-        ble.trainerStatus = 'not_found';
-      }
-
-      if (hrm) {
-        hrmId = hrm.id;
-        ble.hrmName = hrm.name;
-        if (ble.hrmStatus !== 'connected') ble.hrmStatus = 'detected';
-      } else if (ble.hrmStatus !== 'connected') {
-        ble.hrmStatus = 'not_found';
-      }
-
+      for (const kind of KINDS) applyScanResult(kind, devices.find(d => d.kind === kind));
       await autoConnectFrom(devices);
     } catch (e) {
       scanError = toMessage(e);
@@ -104,47 +98,43 @@
 
   async function autoConnectFrom(devices: DeviceInfo[]) {
     if (!known?.auto_connect) return;
-    const candidates = autoConnectCandidates(devices, { trainer: known.trainer, hrm: known.hrm });
-    if (candidates.trainer && deviceIdle(ble.trainerStatus)) {
-      await connect('Trainer', candidates.trainer, true);
-    }
-    if (candidates.hrm && deviceIdle(ble.hrmStatus)) {
-      await connect('Hrm', candidates.hrm, true);
-    }
-  }
-
-  // Store slots per device kind, so connect() doesn't branch on kind everywhere.
-  function slots(isTrainer: boolean) {
-    return {
-      setStatus: (s: DeviceStatus) => { if (isTrainer) ble.trainerStatus = s; else ble.hrmStatus = s; },
-      setError: (e: string | null) => { if (isTrainer) ble.trainerError = e; else ble.hrmError = e; },
-      setAuto: (on: boolean) => { if (isTrainer) autoConnecting.trainer = on; else autoConnecting.hrm = on; },
+    const found = autoConnectCandidates(devices, {
+      trainer: known.trainer,
+      hrm: known.hrm,
+      cadence: known.cadence,
+    });
+    const candidates: Record<DeviceKind, DeviceInfo | null> = {
+      Trainer: found.trainer,
+      Hrm: found.hrm,
+      Cadence: found.cadence,
     };
+    for (const kind of KINDS) {
+      const candidate = candidates[kind];
+      if (candidate && deviceIdle(ble.statusOf(kind))) await connect(kind, candidate, true);
+    }
   }
 
   async function connect(kind: DeviceKind, target?: DeviceInfo, auto = false) {
-    const isTrainer = kind === 'Trainer';
     if (target) {
-      if (isTrainer) { trainerId = target.id; ble.trainerName = target.name; }
-      else           { hrmId = target.id;     ble.hrmName = target.name; }
+      deviceIds[kind] = target.id;
+      ble.setName(kind, target.name);
     }
-    const s = slots(isTrainer);
-    const id = isTrainer ? trainerId : hrmId;
+    const id = deviceIds[kind];
     if (!id) return;
     // Capture before the await: a concurrent scan resets the store name.
-    const name = target?.name ?? (isTrainer ? ble.trainerName : ble.hrmName) ?? '';
-    if (auto) s.setAuto(true);
-    s.setStatus('connecting');
-    s.setError(null);
+    const name = target?.name ?? ble.nameOf(kind) ?? '';
+    if (auto) autoConnecting[kind] = true;
+    ble.setStatus(kind, 'connecting');
+    ble.setError(kind, null);
     try {
-      await (isTrainer ? commands.connectTrainer(id) : commands.connectHrm(id));
-      s.setStatus('connected');
+      await CONNECT_COMMANDS[kind](id);
+      ble.setStatus(kind, 'connected');
       if (name) commands.saveKnownDevice(kind, id, name).catch(() => {});
     } catch (e) {
-      s.setStatus('error');
-      s.setError(toMessage(e));
+      ble.setStatus(kind, 'error');
+      ble.setError(kind, toMessage(e));
     } finally {
-      s.setAuto(false);
+      autoConnecting[kind] = false;
     }
   }
 
@@ -160,11 +150,9 @@
   });
 
   let bothNotFound = $derived(
-    ble.trainerStatus === 'not_found' && ble.hrmStatus === 'not_found' && !scanning
+    KINDS.every(kind => ble.statusOf(kind) === 'not_found') && !scanning
   );
-  let anyConnected = $derived(
-    ble.trainerStatus === 'connected' || ble.hrmStatus === 'connected'
-  );
+  let anyConnected = $derived(KINDS.some(kind => ble.statusOf(kind) === 'connected'));
 </script>
 
 <div class="page-wide">
@@ -209,7 +197,7 @@
           </div>
           <div class="status">
             <span class="dot" class:pulse-dot={ble.trainerStatus === 'scanning'} style="background: {reconnectColor(ble.trainerReconnect, ble.trainerStatus)}"></span>
-            <span class="status-text" style="color: {reconnectColor(ble.trainerReconnect, ble.trainerStatus)}">{reconnectText(ble.trainerReconnect, ble.trainerStatus, autoConnecting.trainer)}</span>
+            <span class="status-text" style="color: {reconnectColor(ble.trainerReconnect, ble.trainerStatus)}">{reconnectText(ble.trainerReconnect, ble.trainerStatus, autoConnecting.Trainer)}</span>
           </div>
         </div>
         {#if ble.trainerStatus === 'not_found' && !bothNotFound}
@@ -252,7 +240,7 @@
           </div>
           <div class="status">
             <span class="dot" class:pulse-dot={ble.hrmStatus === 'scanning'} style="background: {reconnectColor(ble.hrmReconnect, ble.hrmStatus)}"></span>
-            <span class="status-text" style="color: {reconnectColor(ble.hrmReconnect, ble.hrmStatus)}">{reconnectText(ble.hrmReconnect, ble.hrmStatus, autoConnecting.hrm)}</span>
+            <span class="status-text" style="color: {reconnectColor(ble.hrmReconnect, ble.hrmStatus)}">{reconnectText(ble.hrmReconnect, ble.hrmStatus, autoConnecting.Hrm)}</span>
           </div>
         </div>
         {#if ble.hrmStatus === 'not_found'}
@@ -279,6 +267,49 @@
         {/if}
         {#if ble.hrmError}
           <p class="error" transition:slide={{ duration: 200 }}>{ble.hrmError}</p>
+        {/if}
+      </div>
+
+      <div class="card device-card">
+        <div class="card-header">
+          <div class="device-info">
+            <span class="device-label">
+              <RotateCw size={16} aria-hidden="true" /> Cadence Sensor
+              <span class="optional">Optional</span>
+            </span>
+            {#if ble.cadenceName}
+              <span class="device-name">{ble.cadenceName}</span>
+            {/if}
+          </div>
+          <div class="status">
+            <span class="dot" class:pulse-dot={ble.cadenceStatus === 'scanning'} style="background: {reconnectColor(ble.cadenceReconnect, ble.cadenceStatus)}"></span>
+            <span class="status-text" style="color: {reconnectColor(ble.cadenceReconnect, ble.cadenceStatus)}">{reconnectText(ble.cadenceReconnect, ble.cadenceStatus, autoConnecting.Cadence)}</span>
+          </div>
+        </div>
+        {#if ble.cadenceStatus === 'not_found'}
+          <p class="hint" transition:slide={{ duration: 200 }}>No cadence sensor detected. Cadence comes from the trainer when it reports it.</p>
+        {/if}
+        {#if ble.cadenceStatus === 'disconnected'}
+          <p class="hint" transition:slide={{ duration: 200 }}>Cadence sensor disconnected. Scan to reconnect.</p>
+        {/if}
+        {#if ble.cadenceReconnect?.status === 'failed'}
+          <p class="hint" transition:slide={{ duration: 200 }}>Cadence sensor unavailable.</p>
+          <div class="card-actions" transition:slide={{ duration: 200 }}>
+            <button onclick={() => ble.retryReconnect('Cadence')} class="btn-primary">Retry</button>
+          </div>
+        {/if}
+        {#if ble.cadenceStatus === 'detected'}
+          <div class="card-actions" transition:slide={{ duration: 200 }}>
+            <button onclick={() => connect('Cadence')} class="btn-primary">Connect</button>
+          </div>
+        {/if}
+        {#if ble.cadenceStatus === 'connected'}
+          <div class="card-actions" transition:slide={{ duration: 200 }}>
+            <button onclick={() => disconnectDevice('Cadence')} class="btn-ghost">Disconnect</button>
+          </div>
+        {/if}
+        {#if ble.cadenceError}
+          <p class="error" transition:slide={{ duration: 200 }}>{ble.cadenceError}</p>
         {/if}
       </div>
     </div>
