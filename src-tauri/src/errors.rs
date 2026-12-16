@@ -12,6 +12,8 @@ pub enum AppError {
     FTMSPacketParseError(String),
     #[error("HRS packet parse error: {0}")]
     HRSParseError(String),
+    #[error("CSC packet parse error: {0}")]
+    CSCParseError(String),
     #[error("BLE scan error: {0}")]
     BLEScanError(String),
     #[error("Device not found: {0}")]

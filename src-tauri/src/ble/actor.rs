@@ -1,3 +1,4 @@
+use crate::ble::csc::{CadenceTracker, parse_csc_measurement};
 use crate::ble::ftms::{build_set_target_power_command, parse_indoor_bike_data};
 use crate::ble::hrs::parse_heart_rate_measurement;
 use crate::ble::types::DeviceKind::Trainer;
@@ -6,7 +7,7 @@ use crate::ble::types::{
     ParsedNotifications, ReconnectMsg,
 };
 use crate::errors::AppError;
-use DeviceKind::Hrm;
+use DeviceKind::{Cadence, Hrm};
 use btleplug::api::{Central, CentralEvent, Characteristic, Peripheral, ScanFilter, WriteType};
 use btleplug::platform;
 use btleplug::platform::Adapter;
@@ -24,7 +25,9 @@ use uuid::Uuid;
 // UUIDs standard Bluetooth SIG
 const FITNESS_MACHINE_SERVICE: Uuid = Uuid::from_u128(0x00001826_0000_1000_8000_00805f9b34fb);
 const HEART_RATE_SERVICE: Uuid = Uuid::from_u128(0x0000180d_0000_1000_8000_00805f9b34fb);
+const CYCLING_SPEED_CADENCE_SERVICE: Uuid = Uuid::from_u128(0x00001816_0000_1000_8000_00805f9b34fb);
 const INDOOR_BIKE_DATA: Uuid = Uuid::from_u128(0x00002ad2_0000_1000_8000_00805f9b34fb);
+const CSC_MEASUREMENT: Uuid = Uuid::from_u128(0x00002a5b_0000_1000_8000_00805f9b34fb);
 const HEART_RATE_MEAS: Uuid = Uuid::from_u128(0x00002a37_0000_1000_8000_00805f9b34fb);
 const FTMS_CONTROL_POINT: Uuid = Uuid::from_u128(0x00002ad9_0000_1000_8000_00805f9b34fb);
 const KEEP_ALIVE_TICK: u64 = 10;
@@ -79,6 +82,7 @@ impl<R: Runtime> BleActor<R> {
                             BleCommand::Scan { reply } => handle_scan(reply, &self.adapter, &self.scan_lock).await,
                             BleCommand::ConnectTrainer { device_id, reply } => self.handle_connect_trainer(device_id, reply).await,
                             BleCommand::ConnectHrm { device_id, reply } => self.handle_connect_hrm(device_id, reply).await,
+                            BleCommand::ConnectCadence { device_id, reply } => self.handle_connect_cadence(device_id, reply).await,
                             BleCommand::SetTargetPower { watts } => {
                                 self.last_target_w = Some(watts);
                                 self.send_erg_tracked(watts, "set_target_power").await;
@@ -111,11 +115,12 @@ impl<R: Runtime> BleActor<R> {
                             self.last_hr_bpm = Some(hr_bpm);
                             self.last_hrm_notif = Some(Instant::now());
                         }
+                        ParsedNotifications::CadenceData{ cadence_rpm } => {
+                            self.last_sensor_cadence_rpm = Some(cadence_rpm);
+                            self.last_cadence_notif = Some(Instant::now());
+                        }
                         ParsedNotifications::ParseError { device_kind, error } => {
-                            let device = match device_kind {
-                                Trainer => "trainer",
-                                Hrm => "hrm",
-                            };
+                            let device = device_kind.as_str();
                             let _ = self.app_handle.emit("ble_error", BleError {
                                 device: device.into(),
                                 message: error.to_string(),
@@ -167,6 +172,25 @@ impl<R: Runtime> BleActor<R> {
             let _ = self.app_handle.emit("ble_disconnected", "hrm");
             // HRM loss never touches session state, so no BleEvent is sent.
             self.start_reconnect(Hrm);
+        } else if self
+            .cadence_sensor
+            .as_ref()
+            .map(|p| p.id() == id)
+            .unwrap_or(false)
+        {
+            if let Some(sensor) = &self.cadence_sensor
+                && sensor.is_connected().await.unwrap_or(false)
+            {
+                info!("ignoring stale DeviceDisconnected for still-connected cadence sensor");
+                return;
+            }
+            info!("cadence sensor disconnected");
+            self.cadence_sensor = None;
+            self.last_sensor_cadence_rpm = None;
+            self.last_cadence_notif = None;
+            let _ = self.app_handle.emit("ble_disconnected", "cadence");
+            // Like the HRM, losing the sensor never touches session state.
+            self.start_reconnect(Cadence);
         }
     }
 
@@ -244,6 +268,7 @@ impl<R: Runtime> BleActor<R> {
         let reconnect_task = match kind {
             Trainer => self.trainer_reconnect_task.take(),
             Hrm => self.hrm_reconnect_task.take(),
+            Cadence => self.cadence_reconnect_task.take(),
         };
         if let Some(task) = reconnect_task {
             task.abort();
@@ -261,6 +286,12 @@ impl<R: Runtime> BleActor<R> {
                     task.abort();
                 }
                 self.hrm.take()
+            }
+            Cadence => {
+                if let Some(task) = self.cadence_task.take() {
+                    task.abort();
+                }
+                self.cadence_sensor.take()
             }
         };
         if let Some(peripheral) = peripheral
@@ -286,6 +317,11 @@ impl<R: Runtime> BleActor<R> {
                 self.last_hrm_notif = None;
                 self.last_hrm_id = None;
             }
+            Cadence => {
+                self.last_sensor_cadence_rpm = None;
+                self.last_cadence_notif = None;
+                self.last_cadence_id = None;
+            }
         }
         let _ = reply.send(Ok(()));
     }
@@ -296,6 +332,7 @@ impl<R: Runtime> BleActor<R> {
         let already_running = match kind {
             Trainer => self.trainer_reconnect_task.is_some(),
             Hrm => self.hrm_reconnect_task.is_some(),
+            Cadence => self.cadence_reconnect_task.is_some(),
         };
         if already_running {
             info!("reconnect already in progress for {}", kind.as_str());
@@ -304,6 +341,7 @@ impl<R: Runtime> BleActor<R> {
         let device_id = match kind {
             Trainer => self.last_trainer_id.clone(),
             Hrm => self.last_hrm_id.clone(),
+            Cadence => self.last_cadence_id.clone(),
         };
         let Some(device_id) = device_id else {
             info!("no retained id for {}, cannot reconnect", kind.as_str());
@@ -320,6 +358,7 @@ impl<R: Runtime> BleActor<R> {
         match kind {
             Trainer => self.trainer_reconnect_task = Some(task.abort_handle()),
             Hrm => self.hrm_reconnect_task = Some(task.abort_handle()),
+            Cadence => self.cadence_reconnect_task = Some(task.abort_handle()),
         }
     }
 
@@ -355,12 +394,24 @@ impl<R: Runtime> BleActor<R> {
                         self.start_reconnect(Hrm);
                     }
                 },
+                Cadence => match self.do_connect_cadence(device_id.clone()).await {
+                    Ok(()) => {
+                        self.cadence_reconnect_task = None;
+                        emit_reconnect(&self.app_handle, Cadence, "reconnected", None);
+                    }
+                    Err(e) => {
+                        error!("cadence reconnect finalize failed: {e}");
+                        self.cadence_reconnect_task = None;
+                        self.start_reconnect(Cadence);
+                    }
+                },
             },
             ReconnectMsg::Failed { kind } => {
                 // The task already emitted ble_reconnect { failed } and stopped.
                 match kind {
                     Trainer => self.trainer_reconnect_task = None,
                     Hrm => self.hrm_reconnect_task = None,
+                    Cadence => self.cadence_reconnect_task = None,
                 }
             }
         }
@@ -516,8 +567,63 @@ impl<R: Runtime> BleActor<R> {
         Ok(())
     }
 
+    async fn handle_connect_cadence(
+        &mut self,
+        device_id: String,
+        reply: Sender<Result<(), AppError>>,
+    ) {
+        let result = self.do_connect_cadence(device_id).await;
+        if let Err(ref e) = result {
+            error!("connect_cadence failed: {e}");
+        }
+        let _ = reply.send(result);
+    }
+
+    async fn do_connect_cadence(&mut self, device_id: String) -> Result<(), AppError> {
+        if let Some(handle) = self.cadence_task.take() {
+            handle.abort();
+            self.cadence_sensor = None;
+        }
+        info!("connecting cadence sensor: {device_id}");
+        self.last_cadence_id = Some(device_id.clone());
+        let sensor = self.connect_peripheral(device_id, CSC_MEASUREMENT).await?;
+        let mut stream = sensor
+            .notifications()
+            .await
+            .map_err(|e| AppError::BLEConnectError(e.to_string()))?;
+        let tx = self.notif_tx.clone();
+        // The tracker lives in the task: it is the only consumer of the raw samples.
+        let handle = tokio::spawn(async move {
+            let mut tracker = CadenceTracker::default();
+            while let Some(notification) = stream.next().await {
+                if notification.uuid != CSC_MEASUREMENT {
+                    continue;
+                }
+                match parse_csc_measurement(&notification.value) {
+                    // Speed-only packet: nothing to derive a cadence from.
+                    Ok(None) => {}
+                    Ok(Some(sample)) => {
+                        if let Some(cadence_rpm) = tracker.update(sample, Instant::now()) {
+                            let _ = tx.try_send(ParsedNotifications::CadenceData { cadence_rpm });
+                        }
+                    }
+                    Err(e) => {
+                        let _ = tx.try_send(ParsedNotifications::ParseError {
+                            device_kind: Cadence,
+                            error: e,
+                        });
+                    }
+                }
+            }
+        });
+        self.cadence_task = Some(handle.abort_handle());
+        self.cadence_sensor = Some(sensor);
+        info!("cadence sensor connected");
+        Ok(())
+    }
+
     fn emit_metrics(&self) {
-        if self.trainer.is_none() && self.hrm.is_none() {
+        if self.trainer.is_none() && self.hrm.is_none() && self.cadence_sensor.is_none() {
             return;
         }
         // Report None for a device whose last notification is older than STALE_AFTER,
@@ -531,6 +637,18 @@ impl<R: Runtime> BleActor<R> {
         let hrm_fresh = self
             .last_hrm_notif
             .is_some_and(|t| now.duration_since(t) < STALE_AFTER);
+        let cadence_fresh = self
+            .last_cadence_notif
+            .is_some_and(|t| now.duration_since(t) < STALE_AFTER);
+        // The dedicated sensor is more reliable than the trainer's estimate, so it wins
+        // while fresh; otherwise fall back to whatever the trainer reports.
+        let cadence_rpm = if cadence_fresh {
+            self.last_sensor_cadence_rpm
+        } else if trainer_fresh {
+            self.last_cadence_rpm
+        } else {
+            None
+        };
         let ble_metric = BleMetrics {
             power_w: if trainer_fresh {
                 self.last_power_w
@@ -538,11 +656,7 @@ impl<R: Runtime> BleActor<R> {
                 None
             },
             hr_bpm: if hrm_fresh { self.last_hr_bpm } else { None },
-            cadence_rpm: if trainer_fresh {
-                self.last_cadence_rpm
-            } else {
-                None
-            },
+            cadence_rpm,
         };
         let _ = self.app_handle.emit("ble_metrics", &ble_metric);
         let _ = self.metrics_tx.try_send(ble_metric);
@@ -717,6 +831,9 @@ fn get_device_kind(services: Vec<Uuid>, name: &str) -> Option<DeviceKind> {
     if services.contains(&HEART_RATE_SERVICE) {
         return Some(Hrm);
     }
+    if services.contains(&CYCLING_SPEED_CADENCE_SERVICE) {
+        return Some(Cadence);
+    }
 
     let name_lower = name.to_lowercase();
     if name_lower.contains("kickr")
@@ -734,6 +851,9 @@ fn get_device_kind(services: Vec<Uuid>, name: &str) -> Option<DeviceKind> {
         || name_lower.contains("wahoo tickr")
     {
         return Some(Hrm);
+    }
+    if name_lower.contains("duotrap") || name_lower.contains("cadence") {
+        return Some(Cadence);
     }
 
     None
@@ -777,4 +897,29 @@ async fn send_erg(
         .write(control_point, &payload, WriteType::WithResponse)
         .await
         .map_err(|e| AppError::BLECommandError(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_device_kind_given_csc_service_should_be_cadence() {
+        assert_eq!(
+            get_device_kind(vec![CYCLING_SPEED_CADENCE_SERVICE], "Anything"),
+            Some(Cadence)
+        );
+    }
+
+    #[test]
+    fn get_device_kind_given_duotrap_name_without_services_should_be_cadence() {
+        assert_eq!(get_device_kind(vec![], "DuoTrap S 123456"), Some(Cadence));
+    }
+
+    #[test]
+    fn get_device_kind_given_ftms_and_csc_services_should_prefer_trainer() {
+        // Trainers commonly advertise CSC too; they must not be classified as sensors.
+        let services = vec![CYCLING_SPEED_CADENCE_SERVICE, FITNESS_MACHINE_SERVICE];
+        assert_eq!(get_device_kind(services, "Whatever"), Some(Trainer));
+    }
 }

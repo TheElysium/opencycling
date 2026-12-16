@@ -120,6 +120,11 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS idx_plan_entries_plan
         ON plan_entries(plan_id, date, position);
     "#,
+    // v10 -> v11 : external cadence sensor as a known BLE device
+    r#"
+    ALTER TABLE settings ADD COLUMN cadence_device_id TEXT;
+    ALTER TABLE settings ADD COLUMN cadence_device_name TEXT;
+    "#,
 ];
 
 pub fn run(conn: &mut Connection) -> Result<(), AppError> {

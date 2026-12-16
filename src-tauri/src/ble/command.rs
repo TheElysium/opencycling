@@ -66,22 +66,28 @@ impl BleActorHandle {
             trainer: None,
             trainer_control_point: None,
             hrm: None,
+            cadence_sensor: None,
             trainer_task: None,
             hrm_task: None,
+            cadence_task: None,
             last_target_w: None,
             consecutive_erg_failures: 0,
             last_power_w: None,
             last_cadence_rpm: None,
             app_handle,
             last_hr_bpm: None,
+            last_sensor_cadence_rpm: None,
             last_trainer_notif: None,
             last_hrm_notif: None,
+            last_cadence_notif: None,
             metrics_tx,
             ble_event_tx,
             last_trainer_id: None,
             last_hrm_id: None,
+            last_cadence_id: None,
             trainer_reconnect_task: None,
             hrm_reconnect_task: None,
+            cadence_reconnect_task: None,
             reconnect_tx,
             reconnect_rx,
             scan_lock: Arc::new(Mutex::new(())),
@@ -151,6 +157,18 @@ impl BleActorHandle {
         let (tx, rx) = oneshot::channel();
         self.sender
             .send(BleCommand::ConnectHrm {
+                device_id,
+                reply: tx,
+            })
+            .await
+            .map_err(|_| AppError::ChannelClosed)?;
+        rx.await.map_err(|_| AppError::ChannelClosed)?
+    }
+
+    pub async fn connect_cadence(&self, device_id: String) -> Result<(), AppError> {
+        let (tx, rx) = oneshot::channel();
+        self.sender
+            .send(BleCommand::ConnectCadence {
                 device_id,
                 reply: tx,
             })

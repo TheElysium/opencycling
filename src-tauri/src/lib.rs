@@ -66,6 +66,15 @@ async fn connect_hrm(
     state.connect_hrm(device_id).await
 }
 
+#[tauri::command]
+#[specta::specta]
+async fn connect_cadence(
+    state: tauri::State<'_, BleActorHandle>,
+    device_id: String,
+) -> Result<(), AppError> {
+    state.connect_cadence(device_id).await
+}
+
 // A session that is not yet finalized (WaitingForRider / Running / Paused) still holds
 // the trainer under ERG control, so disconnecting it mid-session would leave the session
 // driving a phantom trainer. `Finished` is inert, so it does not block. `None` metrics
@@ -105,6 +114,13 @@ async fn disconnect_trainer(
 async fn disconnect_hrm(ble: tauri::State<'_, BleActorHandle>) -> Result<(), AppError> {
     // The HRM never drives session state, so disconnecting it is always allowed.
     ble.disconnect(DeviceKind::Hrm).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn disconnect_cadence(ble: tauri::State<'_, BleActorHandle>) -> Result<(), AppError> {
+    // Like the HRM, the cadence sensor never drives session state.
+    ble.disconnect(DeviceKind::Cadence).await
 }
 
 #[tauri::command]
@@ -653,8 +669,10 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             scan_devices,
             connect_trainer,
             connect_hrm,
+            connect_cadence,
             disconnect_trainer,
             disconnect_hrm,
+            disconnect_cadence,
             retry_reconnect,
             set_target_power,
             sim_available,

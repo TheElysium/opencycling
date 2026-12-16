@@ -1,7 +1,7 @@
 use crate::ble::actor::emit_reconnect;
 use crate::ble::types::{BleCommand, BleEvent, BleMetrics, DeviceInfo, DeviceKind};
 use crate::errors::AppError;
-use DeviceKind::{Hrm, Trainer};
+use DeviceKind::{Cadence, Hrm, Trainer};
 use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter, Runtime};
 use tokio::sync::mpsc::{Receiver, Sender, channel};
@@ -26,6 +26,7 @@ const SIM_HR_REST_BPM: u16 = 70;
 const SIM_HR_WORK_BASE_BPM: u16 = 95;
 const SIM_TRAINER_ID: &str = "sim-trainer";
 const SIM_HRM_ID: &str = "sim-hrm";
+const SIM_CADENCE_ID: &str = "sim-cadence";
 const SIM_CADENCE_RPM: i16 = 88;
 
 static SIM_ENABLED: OnceLock<bool> = OnceLock::new();
@@ -171,8 +172,10 @@ pub(crate) struct SimActor<R: Runtime> {
     ble_event_tx: Sender<BleEvent>,
     trainer: SimDevice,
     hrm: SimDevice,
+    cadence: SimDevice,
     trainer_reconnect_task: Option<AbortHandle>,
     hrm_reconnect_task: Option<AbortHandle>,
+    cadence_reconnect_task: Option<AbortHandle>,
     last_target_w: Option<i16>,
     power_w: i16,
     hr_bpm: u16,
@@ -202,8 +205,10 @@ impl<R: Runtime> SimActor<R> {
             ble_event_tx,
             trainer: SimDevice::default(),
             hrm: SimDevice::default(),
+            cadence: SimDevice::default(),
             trainer_reconnect_task: None,
             hrm_reconnect_task: None,
+            cadence_reconnect_task: None,
             last_target_w: None,
             power_w: 0,
             hr_bpm: SIM_HR_REST_BPM,
@@ -248,6 +253,10 @@ impl<R: Runtime> SimActor<R> {
                 self.hr_bpm = SIM_HR_REST_BPM;
                 let _ = reply.send(Ok(()));
             }
+            BleCommand::ConnectCadence { device_id, reply } => {
+                self.cadence.connect(device_id);
+                let _ = reply.send(Ok(()));
+            }
             BleCommand::SetTargetPower { watts } => self.last_target_w = Some(watts),
             BleCommand::SessionEnded => self.last_target_w = None,
             BleCommand::RetryReconnect { kind } => self.handle_retry_reconnect(kind),
@@ -264,6 +273,7 @@ impl<R: Runtime> SimActor<R> {
                 self.power_w = 0;
             }
             Hrm => self.hrm.disconnect_user(),
+            Cadence => self.cadence.disconnect_user(),
         }
         let _ = reply.send(Ok(()));
     }
@@ -274,6 +284,7 @@ impl<R: Runtime> SimActor<R> {
         let started = match kind {
             Trainer => self.trainer.retry(),
             Hrm => self.hrm.retry(),
+            Cadence => self.cadence.retry(),
         };
         if started {
             self.spawn_reconnect_loop(kind);
@@ -286,6 +297,7 @@ impl<R: Runtime> SimActor<R> {
             SimCommand::Restore { kind } => match kind {
                 Trainer => self.trainer.restore(),
                 Hrm => self.hrm.restore(),
+                Cadence => self.cadence.restore(),
             },
             SimCommand::SetPedaling { pedaling } => self.pedaling = pedaling,
         }
@@ -298,6 +310,7 @@ impl<R: Runtime> SimActor<R> {
         let dropped = match kind {
             Trainer => self.trainer.drop_device(stay_lost),
             Hrm => self.hrm.drop_device(stay_lost),
+            Cadence => self.cadence.drop_device(stay_lost),
         };
         if !dropped {
             return;
@@ -319,6 +332,7 @@ impl<R: Runtime> SimActor<R> {
         match kind {
             Trainer => self.trainer_reconnect_task = Some(task.abort_handle()),
             Hrm => self.hrm_reconnect_task = Some(task.abort_handle()),
+            Cadence => self.cadence_reconnect_task = Some(task.abort_handle()),
         }
     }
 
@@ -326,6 +340,7 @@ impl<R: Runtime> SimActor<R> {
         let handle = match kind {
             Trainer => self.trainer_reconnect_task.take(),
             Hrm => self.hrm_reconnect_task.take(),
+            Cadence => self.cadence_reconnect_task.take(),
         };
         if let Some(handle) = handle {
             handle.abort();
@@ -339,6 +354,7 @@ impl<R: Runtime> SimActor<R> {
         let Some(attempt) = (match kind {
             Trainer => self.trainer.advance(),
             Hrm => self.hrm.advance(),
+            Cadence => self.cadence.advance(),
         }) else {
             return;
         };
@@ -367,7 +383,7 @@ impl<R: Runtime> SimActor<R> {
     // Mirror of ble/actor.rs BleActor::emit_metrics: same 1 Hz tick, same emit +
     // metrics_tx.try_send fan-out, gated on any connected device.
     fn emit_metrics(&mut self) {
-        if !self.trainer.connected() && !self.hrm.connected() {
+        if !self.trainer.connected() && !self.hrm.connected() && !self.cadence.connected() {
             return;
         }
         self.tick += 1;
@@ -384,7 +400,7 @@ impl<R: Runtime> SimActor<R> {
         } else {
             None
         };
-        let cadence_rpm = self.trainer.connected().then(|| {
+        let cadence_rpm = (self.trainer.connected() || self.cadence.connected()).then(|| {
             if self.pedaling {
                 sim_cadence(self.tick)
             } else {
@@ -459,14 +475,14 @@ fn sim_target_hr(trainer_connected: bool, power_w: i16) -> u16 {
 fn lost_event(kind: DeviceKind) -> Option<BleEvent> {
     match kind {
         Trainer => Some(BleEvent::TrainerLost),
-        Hrm => None,
+        Hrm | Cadence => None,
     }
 }
 
 fn reconnected_event(kind: DeviceKind) -> Option<BleEvent> {
     match kind {
         Trainer => Some(BleEvent::TrainerReconnected),
-        Hrm => None,
+        Hrm | Cadence => None,
     }
 }
 
@@ -483,6 +499,11 @@ fn sim_scan_results() -> Vec<DeviceInfo> {
             id: SIM_HRM_ID.to_string(),
             name: "Polar SIM HRM".to_string(),
             kind: Some(Hrm),
+        },
+        DeviceInfo {
+            id: SIM_CADENCE_ID.to_string(),
+            name: "DuoTrap SIM".to_string(),
+            kind: Some(Cadence),
         },
     ]
 }

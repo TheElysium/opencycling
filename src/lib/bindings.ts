@@ -10,8 +10,10 @@ export const commands = {
 	scanDevices: () => __TAURI_INVOKE<DeviceInfo[]>("scan_devices"),
 	connectTrainer: (deviceId: string) => __TAURI_INVOKE<null>("connect_trainer", { deviceId }),
 	connectHrm: (deviceId: string) => __TAURI_INVOKE<null>("connect_hrm", { deviceId }),
+	connectCadence: (deviceId: string) => __TAURI_INVOKE<null>("connect_cadence", { deviceId }),
 	disconnectTrainer: () => __TAURI_INVOKE<null>("disconnect_trainer"),
 	disconnectHrm: () => __TAURI_INVOKE<null>("disconnect_hrm"),
+	disconnectCadence: () => __TAURI_INVOKE<null>("disconnect_cadence"),
 	retryReconnect: (kind: DeviceKind) => __TAURI_INVOKE<null>("retry_reconnect", { kind }),
 	setTargetPower: (watts: number) => __TAURI_INVOKE<null>("set_target_power", { watts }),
 	simAvailable: () => __TAURI_INVOKE<boolean>("sim_available"),
@@ -91,7 +93,9 @@ export type DeviceInfo = {
 	kind: DeviceKind | null,
 };
 
-export type DeviceKind = "Trainer" | "Hrm";
+export type DeviceKind = "Trainer" | "Hrm" | 
+/**  External cadence sensor (BLE Cycling Speed and Cadence profile). */
+"Cadence";
 
 /**
  *  The editable part of an entry: a workout, a note, or both (mirrors the
@@ -119,6 +123,7 @@ export type KnownDevice = {
 export type KnownDevices = {
 	trainer: KnownDevice | null,
 	hrm: KnownDevice | null,
+	cadence: KnownDevice | null,
 	auto_connect: boolean,
 };
 

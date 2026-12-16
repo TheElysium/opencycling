@@ -17,10 +17,12 @@ pub struct DeviceInfo {
     pub kind: Option<DeviceKind>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Type)]
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Type)]
 pub enum DeviceKind {
     Trainer,
     Hrm,
+    /// External cadence sensor (BLE Cycling Speed and Cadence profile).
+    Cadence,
 }
 
 impl DeviceKind {
@@ -29,6 +31,7 @@ impl DeviceKind {
         match self {
             DeviceKind::Trainer => "trainer",
             DeviceKind::Hrm => "hrm",
+            DeviceKind::Cadence => "cadence",
         }
     }
 }
@@ -91,6 +94,10 @@ pub enum BleCommand {
         device_id: String,
         reply: oneshot::Sender<Result<(), AppError>>,
     },
+    ConnectCadence {
+        device_id: String,
+        reply: oneshot::Sender<Result<(), AppError>>,
+    },
     SetTargetPower {
         watts: i16,
     },
@@ -132,8 +139,10 @@ pub struct BleActor<R: Runtime> {
     // Kept in lock-step with `trainer`: set together, cleared together.
     pub trainer_control_point: Option<Characteristic>,
     pub hrm: Option<Peripheral>,
+    pub cadence_sensor: Option<Peripheral>,
     pub trainer_task: Option<AbortHandle>,
     pub hrm_task: Option<AbortHandle>,
+    pub cadence_task: Option<AbortHandle>,
     pub last_target_w: Option<i16>, // ERG command sent to trainer (outgoing)
     // Consecutive failed ERG writes. WinRT surfaces a dropped trainer through write
     // errors long before DeviceDisconnected (and is_connected() also lags, staying true
@@ -143,12 +152,16 @@ pub struct BleActor<R: Runtime> {
     pub last_power_w: Option<i16>, // actual power measured by trainer (incoming notification)
     pub last_cadence_rpm: Option<u16>,
     pub last_hr_bpm: Option<u16>,
+    // Cadence from the external sensor, kept apart from `last_cadence_rpm` (the trainer's)
+    // so emit_metrics can prefer the sensor while it is fresh and fall back otherwise.
+    pub last_sensor_cadence_rpm: Option<u16>,
     // Timestamp of the last parsed notification per device, set when the actor drains
     // the parsed value off notif_rx. Used by emit_metrics to null out frozen values
     // once a connected-but-silent device exceeds STALE_AFTER. Reset to None whenever
     // the device is torn down so a reconnect starts fresh.
     pub last_trainer_notif: Option<Instant>,
     pub last_hrm_notif: Option<Instant>,
+    pub last_cadence_notif: Option<Instant>,
     pub metrics_tx: Sender<BleMetrics>, // fan-out to SessionActor every second
     // Critical lifecycle events (trainer lost/reconnected) → SessionActor.
     pub ble_event_tx: Sender<BleEvent>,
@@ -156,10 +169,12 @@ pub struct BleActor<R: Runtime> {
     // without the frontend knowing the id (issue 17).
     pub last_trainer_id: Option<String>,
     pub last_hrm_id: Option<String>,
+    pub last_cadence_id: Option<String>,
     // Abort handles for the running per-device reconnect tasks. `Some` doubles as the
     // "reconnect in progress" guard against duplicate DeviceDisconnected events (18).
     pub trainer_reconnect_task: Option<AbortHandle>,
     pub hrm_reconnect_task: Option<AbortHandle>,
+    pub cadence_reconnect_task: Option<AbortHandle>,
     // Reconnect tasks report reachability back through this channel.
     pub reconnect_tx: Sender<ReconnectMsg>,
     pub reconnect_rx: Receiver<ReconnectMsg>,
@@ -177,6 +192,9 @@ pub enum ParsedNotifications {
     },
     HRMData {
         hr_bpm: u16,
+    },
+    CadenceData {
+        cadence_rpm: u16,
     },
     ParseError {
         device_kind: DeviceKind,

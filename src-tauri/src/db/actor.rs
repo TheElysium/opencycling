@@ -648,7 +648,8 @@ impl DbActor {
     fn query_known_devices(&self) -> Result<KnownDevices, AppError> {
         Ok(self.conn.query_row(
             "SELECT trainer_device_id, trainer_device_name, \
-                 hrm_device_id, hrm_device_name, auto_connect \
+                 hrm_device_id, hrm_device_name, auto_connect, \
+                 cadence_device_id, cadence_device_name \
                  FROM settings WHERE id = 1",
             [],
             |row| {
@@ -657,9 +658,12 @@ impl DbActor {
                 let h_id: Option<String> = row.get(2)?;
                 let h_name: Option<String> = row.get(3)?;
                 let auto: i64 = row.get(4)?;
+                let c_id: Option<String> = row.get(5)?;
+                let c_name: Option<String> = row.get(6)?;
                 Ok(KnownDevices {
                     trainer: t_id.and_then(|id| t_name.map(|name| KnownDevice { id, name })),
                     hrm: h_id.and_then(|id| h_name.map(|name| KnownDevice { id, name })),
+                    cadence: c_id.and_then(|id| c_name.map(|name| KnownDevice { id, name })),
                     auto_connect: auto != 0,
                 })
             },
@@ -674,6 +678,9 @@ impl DbActor {
                 }
                 DeviceKind::Hrm => {
                     "UPDATE settings SET hrm_device_id = ?1, hrm_device_name = ?2 WHERE id = 1"
+                }
+                DeviceKind::Cadence => {
+                    "UPDATE settings SET cadence_device_id = ?1, cadence_device_name = ?2 WHERE id = 1"
                 }
             },
             (id, name),

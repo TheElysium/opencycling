@@ -87,5 +87,6 @@ pub struct KnownDevice {
 pub struct KnownDevices {
     pub trainer: Option<KnownDevice>,
     pub hrm: Option<KnownDevice>,
+    pub cadence: Option<KnownDevice>,
     pub auto_connect: bool,
 }
