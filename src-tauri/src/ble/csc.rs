@@ -22,9 +22,8 @@ const MAX_PLAUSIBLE_RPM: u32 = 250;
 // long without a new one the cadence is reported as 0.
 const STOPPED_AFTER: Duration = Duration::from_secs(2);
 
-/// Extracts the crank sample from a CSC Measurement packet. `None` for a speed-only
-/// sensor. Combined speed+cadence sensors (e.g. Bontrager DuoTrap S) carry wheel data
-/// first, which is skipped.
+/// Crank sample from a CSC Measurement packet; `None` for a speed-only sensor. Wheel
+/// data (sent first by combined speed+cadence sensors) is skipped.
 pub fn parse_csc_measurement(packet: &[u8]) -> Result<Option<CrankSample>, AppError> {
     let Some(&flags) = packet.first() else {
         return Err(AppError::CSCParseError("Empty packet".into()));

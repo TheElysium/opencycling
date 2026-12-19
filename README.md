@@ -15,7 +15,7 @@ Get the latest installer from the **[Releases page](https://github.com/TheElysiu
 ## Quick start
 
 1. Open **Settings**: set your `.zwo` folder, **FTP** and **max HR**.
-2. Power on your trainer, then connect it (and an optional HR strap) from the home page.
+2. Power on your trainer, then connect it (and an optional HR strap or cadence sensor) from the home page.
 3. Pick a workout, start it, and pedal: the session begins on its own.
 
 ## What it does
@@ -48,7 +48,7 @@ Get the latest installer from the **[Releases page](https://github.com/TheElysiu
 
 ## Compatibility
 
-Any BLE **FTMS** trainer and **HRS** heart-rate strap should work. Verified so far: Decathlon D500 (trainer) and Polar H9/H10/OH1 (HR). ERG only: no free-ride or slope mode.
+Any BLE **FTMS** trainer, **HRS** heart-rate strap and **CSC** cadence sensor should work. Verified so far: Decathlon D500 (trainer), Polar H9/H10/OH1 (HR) and Bontrager DuoTrap S (cadence). ERG only: no free-ride or slope mode.
 Devices are matched by name prefix (`D500`, `Polar`), so other brands may need a small code change (see `AGENTS.md`).
 
 ## Contributing
