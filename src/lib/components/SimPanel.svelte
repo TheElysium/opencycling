@@ -102,6 +102,7 @@
       </p>
       {@render simRow('Trainer', 'Home Trainer')}
       {@render simRow('Hrm', 'Heart rate monitor')}
+      {@render simRow('Cadence', 'Cadence sensor')}
       {@render pedalRow()}
       {#if error}
         <p class="error-box">{error}</p>
@@ -111,6 +112,7 @@
     <div class="sim-float">
       {@render simRow('Trainer', 'Home Trainer')}
       {@render simRow('Hrm', 'Heart rate monitor')}
+      {@render simRow('Cadence', 'Cadence sensor')}
       {@render pedalRow()}
       {#if error}
         <p class="error-box">{error}</p>

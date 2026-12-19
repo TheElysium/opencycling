@@ -46,11 +46,13 @@
 
   let trainerDot = $derived(dotColor(ble.trainerStatus));
   let hrmDot     = $derived(dotColor(ble.hrmStatus));
+  let cadenceDot = $derived(dotColor(ble.cadenceStatus));
 
   // A dot pulses only while a reconnect is actively in flight; `failed` lingers in
   // the store, so status (not non-nullness) drives the animation.
   let trainerPulse = $derived(ble.trainerReconnect?.status === 'reconnecting');
   let hrmPulse     = $derived(ble.hrmReconnect?.status === 'reconnecting');
+  let cadencePulse = $derived(ble.cadenceReconnect?.status === 'reconnecting');
 
   function dotTitle(name: string, status: DeviceStatus, reconnect: ReconnectState): string {
     if (reconnect?.status === 'reconnecting') {
@@ -80,7 +82,7 @@
     }).then(track);
 
     listen<BleError>('ble_error', (e) => {
-      ble.setError(e.payload.device === 'trainer' ? 'Trainer' : 'Hrm', e.payload.message);
+      ble.setError(kindFromWire(e.payload.device as DeviceWire), e.payload.message);
     }).then(track);
 
     listen<SessionMetrics>('session_metrics', (e) => {
@@ -88,7 +90,7 @@
     }).then(track);
 
     listen<string>('ble_disconnected', (e) => {
-      const kind = e.payload === 'trainer' ? 'Trainer' : 'Hrm';
+      const kind = kindFromWire(e.payload as DeviceWire);
       ble.markDisconnected(kind);
       // Show the reconnect affordance right away; the first `ble_reconnect` event
       // (with attempt 1) follows a beat later.
@@ -126,6 +128,7 @@
                 <span class="ble-dots" aria-label="BLE status">
                   <span class="ble-dot" class:pulse-dot={trainerPulse} style="background: {trainerDot}" title={dotTitle('Trainer', ble.trainerStatus, ble.trainerReconnect)}></span>
                   <span class="ble-dot" class:pulse-dot={hrmPulse} style="background: {hrmDot}" title={dotTitle('HRM', ble.hrmStatus, ble.hrmReconnect)}></span>
+                  <span class="ble-dot" class:pulse-dot={cadencePulse} style="background: {cadenceDot}" title={dotTitle('Cadence', ble.cadenceStatus, ble.cadenceReconnect)}></span>
                 </span>
               {/if}
             </a>
@@ -157,7 +160,7 @@
   {/if}
 </div>
 
-<!-- HRM reconnect feedback lives in the inline affordances: the Heart rate tile on
+<!-- HRM/cadence reconnect feedback lives in the inline affordances: the Heart rate tile on
      the session page, the sidebar dots above and the connection page card; never a
      global toast. -->
 

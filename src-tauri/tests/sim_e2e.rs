@@ -118,7 +118,7 @@ async fn connect_trainer_and_hrm(h: &Harness) {
 async fn scan_returns_sim_devices() {
     let h = spawn_sim().await;
     let devices = h.ble.scan().await.expect("sim scan failed");
-    assert_eq!(devices.len(), 2);
+    assert_eq!(devices.len(), 3);
     let trainer = devices
         .iter()
         .find(|d| d.id == "sim-trainer")
@@ -137,6 +137,11 @@ async fn scan_returns_sim_devices() {
         "hrm name must match the Polar scan filter prefix"
     );
     assert!(matches!(hrm.kind, Some(DeviceKind::Hrm)));
+    let cadence = devices
+        .iter()
+        .find(|d| d.id == "sim-cadence")
+        .expect("no sim-cadence");
+    assert!(matches!(cadence.kind, Some(DeviceKind::Cadence)));
 }
 
 #[tokio::test(start_paused = true)]
