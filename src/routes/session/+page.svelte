@@ -325,7 +325,13 @@
 
   {#if session.stopPromptVisible}
     <div class="stop-prompt-overlay">
-      <div class="stop-prompt-card">
+      <div
+        class="stop-prompt-card"
+        role="dialog"
+        aria-modal="true"
+        tabindex="-1"
+        onkeydown={(e) => e.key === 'Escape' && session.dismissStopPrompt()}
+      >
         <div class="stop-prompt-title">Can't hold the power?</div>
         <div class="stop-prompt-sub">
           You've been below target for a few seconds. End the ramp test now, or keep pushing.
@@ -344,7 +350,7 @@
 
   {#if ble.trainerReconnect && isActive}
     <div class="reconnect-overlay">
-      <div class="reconnect-card">
+      <div class="reconnect-card" role="dialog" aria-modal="true">
         {#if ble.trainerReconnect.status === 'reconnecting'}
           <div class="reconnect-spinner" aria-hidden="true"></div>
           <div class="reconnect-title">Trainer disconnected</div>

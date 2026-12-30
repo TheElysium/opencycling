@@ -6,6 +6,8 @@
   import type { BleError, ControllerButtonEvent, ControllerSide } from '#lib/bindings';
   import { commands } from '#lib/bindings';
   import { controllers } from '#lib/controller.svelte';
+  import { handlePad, installPadNavReset } from '#lib/padnav';
+  import { goto } from '$app/navigation';
   import { ble, kindFromWire, type BleMetrics, type DeviceStatus, type DeviceWire, type ReconnectState, type ReconnectStatus } from '#lib/ble.svelte';
   import { session, type SessionMetrics } from '#lib/session.svelte';
   import { checkForUpdate } from '#lib/updater';
@@ -70,7 +72,7 @@
       .catch(() => (simReady = false));
 
     let cancelled = false;
-    const unlisteners: UnlistenFn[] = [];
+    const unlisteners: UnlistenFn[] = [installPadNavReset()];
     const track = (u: UnlistenFn) => {
       if (cancelled) u();
       else unlisteners.push(u);
@@ -87,6 +89,9 @@
 
     listen<ControllerButtonEvent>('controller_button', (e) => {
       controllers.ingestButton(e.payload);
+      if (e.payload.pressed) {
+        handlePad(e.payload.button, { hrefs: navItems.map((n) => n.href), go: (href) => goto(href) });
+      }
     }).then(track);
 
     listen<ControllerSide>('controller_disconnected', (e) => {
