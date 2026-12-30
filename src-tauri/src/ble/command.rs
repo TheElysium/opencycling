@@ -3,6 +3,7 @@ use crate::ble::types::{
     BleActor, BleCommand, BleEvent, BleMetrics, DeviceInfo, DeviceKind, ParsedNotifications,
     ReconnectMsg,
 };
+use crate::ble::zwift::ControllerSide;
 use crate::errors::AppError;
 use btleplug::api::Manager as _;
 use btleplug::platform::Manager;
@@ -66,6 +67,7 @@ impl BleActorHandle {
             trainer: None,
             trainer_control_point: None,
             hrm: None,
+            controllers: Vec::new(),
             trainer_task: None,
             hrm_task: None,
             last_target_w: None,
@@ -154,6 +156,27 @@ impl BleActorHandle {
                 device_id,
                 reply: tx,
             })
+            .await
+            .map_err(|_| AppError::ChannelClosed)?;
+        rx.await.map_err(|_| AppError::ChannelClosed)?
+    }
+
+    pub async fn connect_controller(&self, device_id: String) -> Result<(), AppError> {
+        let (tx, rx) = oneshot::channel();
+        self.sender
+            .send(BleCommand::ConnectController {
+                device_id,
+                reply: tx,
+            })
+            .await
+            .map_err(|_| AppError::ChannelClosed)?;
+        rx.await.map_err(|_| AppError::ChannelClosed)?
+    }
+
+    pub async fn disconnect_controller(&self, side: ControllerSide) -> Result<(), AppError> {
+        let (tx, rx) = oneshot::channel();
+        self.sender
+            .send(BleCommand::DisconnectController { side, reply: tx })
             .await
             .map_err(|_| AppError::ChannelClosed)?;
         rx.await.map_err(|_| AppError::ChannelClosed)?

@@ -1,3 +1,4 @@
+use crate::ble::zwift::{ControllerButton, ControllerSide};
 use crate::errors::AppError;
 use btleplug::api::Characteristic;
 use btleplug::platform::{Adapter, Manager, Peripheral};
@@ -15,6 +16,24 @@ pub struct DeviceInfo {
     pub id: String,
     pub name: String,
     pub kind: Option<DeviceKind>,
+    /// Set for a Zwift Click V2 unit. Controllers are deliberately not a `DeviceKind`:
+    /// they carry no metrics, never join a session and have no known-device slot.
+    pub controller: Option<ControllerSide>,
+}
+
+/// Payload of the `controller_button` event: one press or release edge.
+#[derive(Serialize, Clone, Copy, Type)]
+pub struct ControllerButtonEvent {
+    pub side: ControllerSide,
+    pub button: ControllerButton,
+    pub pressed: bool,
+}
+
+/// A connected Click V2 unit. Two can be live at once (one per `side`).
+pub struct ConnectedController {
+    pub side: ControllerSide,
+    pub peripheral: Peripheral,
+    pub task: AbortHandle,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Type)]
@@ -91,6 +110,16 @@ pub enum BleCommand {
         device_id: String,
         reply: oneshot::Sender<Result<(), AppError>>,
     },
+    /// Connect one Click V2 unit; its side is read from the advertised manufacturer data.
+    ConnectController {
+        device_id: String,
+        reply: oneshot::Sender<Result<(), AppError>>,
+    },
+    /// Disconnect one Click V2 unit for good (no auto-reconnect for controllers yet).
+    DisconnectController {
+        side: ControllerSide,
+        reply: oneshot::Sender<Result<(), AppError>>,
+    },
     SetTargetPower {
         watts: i16,
     },
@@ -132,6 +161,7 @@ pub struct BleActor<R: Runtime> {
     // Kept in lock-step with `trainer`: set together, cleared together.
     pub trainer_control_point: Option<Characteristic>,
     pub hrm: Option<Peripheral>,
+    pub controllers: Vec<ConnectedController>,
     pub trainer_task: Option<AbortHandle>,
     pub hrm_task: Option<AbortHandle>,
     pub last_target_w: Option<i16>, // ERG command sent to trainer (outgoing)
@@ -177,6 +207,11 @@ pub enum ParsedNotifications {
     },
     HRMData {
         hr_bpm: u16,
+    },
+    /// A button edge from a Click V2 unit, forwarded as the `controller_button` event.
+    ControllerInput(ControllerButtonEvent),
+    ControllerParseError {
+        error: AppError,
     },
     ParseError {
         device_kind: DeviceKind,

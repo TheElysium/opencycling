@@ -1,3 +1,4 @@
+use crate::ble::controller::detect_controller;
 use crate::ble::ftms::{build_set_target_power_command, parse_indoor_bike_data};
 use crate::ble::hrs::parse_heart_rate_measurement;
 use crate::ble::types::DeviceKind::Trainer;
@@ -79,6 +80,8 @@ impl<R: Runtime> BleActor<R> {
                             BleCommand::Scan { reply } => handle_scan(reply, &self.adapter, &self.scan_lock).await,
                             BleCommand::ConnectTrainer { device_id, reply } => self.handle_connect_trainer(device_id, reply).await,
                             BleCommand::ConnectHrm { device_id, reply } => self.handle_connect_hrm(device_id, reply).await,
+                            BleCommand::ConnectController { device_id, reply } => self.handle_connect_controller(device_id, reply).await,
+                            BleCommand::DisconnectController { side, reply } => self.handle_disconnect_controller(side, reply).await,
                             BleCommand::SetTargetPower { watts } => {
                                 self.last_target_w = Some(watts);
                                 self.send_erg_tracked(watts, "set_target_power").await;
@@ -111,6 +114,15 @@ impl<R: Runtime> BleActor<R> {
                             self.last_hr_bpm = Some(hr_bpm);
                             self.last_hrm_notif = Some(Instant::now());
                         }
+                        ParsedNotifications::ControllerInput(event) => {
+                            let _ = self.app_handle.emit("controller_button", event);
+                        }
+                        ParsedNotifications::ControllerParseError { error } => {
+                            let _ = self.app_handle.emit("ble_error", BleError {
+                                device: "controller".into(),
+                                message: error.to_string(),
+                            });
+                        }
                         ParsedNotifications::ParseError { device_kind, error } => {
                             let device = match device_kind {
                                 Trainer => "trainer",
@@ -141,6 +153,9 @@ impl<R: Runtime> BleActor<R> {
             return;
         };
 
+        if self.handle_controller_disconnected(&id).await {
+            return;
+        }
         if self.trainer.as_ref().map(|p| p.id() == id).unwrap_or(false) {
             // WinRT can emit several DeviceDisconnected events for one drop, including
             // a stale one after we have already reconnected. If the peripheral still
@@ -378,7 +393,7 @@ impl<R: Runtime> BleActor<R> {
         let _ = reply.send(result);
     }
 
-    async fn connect_peripheral(
+    pub(super) async fn connect_peripheral(
         &self,
         device_id: String,
         characteristic_uuid: Uuid,
@@ -695,13 +710,26 @@ async fn do_scan(adapter: &Adapter) -> Result<Vec<DeviceInfo>, AppError> {
         {
             None => continue,
             Some(prop) => {
-                let Some(ref name) = prop.local_name else {
-                    continue;
+                // A Click V2 unit may advertise without a local name; its manufacturer
+                // data is what identifies it, so fall back to a synthetic name.
+                let controller = detect_controller(
+                    prop.local_name.as_deref().unwrap_or("<unnamed>"),
+                    &prop.manufacturer_data,
+                );
+                let name = match (&prop.local_name, controller) {
+                    (Some(name), _) => name.to_string(),
+                    (None, Some(side)) => format!("Zwift Click ({side:?})"),
+                    (None, None) => continue,
+                };
+                let kind = match controller {
+                    Some(_) => None,
+                    None => get_device_kind(prop.services, &name),
                 };
                 devices_info.push(DeviceInfo {
                     id: peripheral.id().to_string(),
-                    name: name.to_string(),
-                    kind: get_device_kind(prop.services, name),
+                    name,
+                    kind,
+                    controller,
                 })
             }
         }
