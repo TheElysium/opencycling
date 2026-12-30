@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use tauri::{Emitter, Runtime};
 use tokio::sync::mpsc::Sender as MpscSender;
 use tokio::sync::oneshot::Sender;
-use tracing::{error, info};
+use tracing::{debug, error, info};
 use uuid::Uuid;
 
 const ZWIFT_ASYNC: Uuid = Uuid::from_u128(0x00000002_19ca_4651_86e5_fa29dcdd09d1);
@@ -31,7 +31,7 @@ pub(super) fn detect_controller(
 ) -> Option<ControllerSide> {
     let raw = manufacturer_data.get(&ZWIFT_COMPANY_ID)?;
     let side = side_from_manufacturer_data(manufacturer_data);
-    info!("zwift advert from {name}: payload {raw:02x?} -> {side:?}");
+    debug!("zwift advert from {name}: payload {raw:02x?} -> {side:?}");
     side
 }
 
@@ -203,7 +203,7 @@ where
             Ok(Some(pressed)) => {
                 let edges = tracker.update(&pressed);
                 if !edges.is_empty() {
-                    info!("zwift {side:?} {:02x?} -> {edges:?}", notification.value);
+                    debug!("zwift {side:?} {:02x?} -> {edges:?}", notification.value);
                 }
                 send_edges(&tx, side, edges).await;
             }
