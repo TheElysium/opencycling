@@ -1,5 +1,5 @@
 import type { ControllerButton } from './bindings';
-import { navActionFor, nextByDirection, pageHref, type Direction } from './nav';
+import { canGoBack, navActionFor, nextByDirection, pageHref, type Direction } from './nav';
 
 // Thin DOM glue around the pure logic in nav.ts: not unit-tested, exercised by hand.
 
@@ -46,13 +46,13 @@ function activate(): void {
   else focusFirst();
 }
 
-// Escape closes an open modal (components listen for it). Without one, go back a page,
-// except on the session screen where a stray press must not abandon a running workout.
+// Escape closes an open modal (components listen for it). Without one, go back a page
+// where that makes sense (see canGoBack).
 function goBack(): void {
   const modal = openModal();
   if (modal) {
     modal.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  } else if (window.location.pathname !== '/session') {
+  } else if (canGoBack(window.location.pathname)) {
     window.history.back();
   }
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { navActionFor, nextByDirection, pageHref, type Box } from './nav';
+import { canGoBack, navActionFor, nextByDirection, pageHref, type Box } from './nav';
 
 function box(left: number, top: number, w = 100, h = 40): Box {
   return { left, top, right: left + w, bottom: top + h };
@@ -58,6 +58,21 @@ describe('nextByDirection', () => {
 
   it('never selects the element itself', () => {
     expect(nextByDirection(from, [from], 'right')).toBeNull();
+  });
+});
+
+describe('canGoBack', () => {
+  it('allows going back from ordinary pages and sub-pages', () => {
+    expect(canGoBack('/workouts')).toBe(true);
+    expect(canGoBack('/history/12')).toBe(true);
+  });
+
+  it('does not go back from Home, the app root', () => {
+    expect(canGoBack('/')).toBe(false);
+  });
+
+  it('does not leave a running session', () => {
+    expect(canGoBack('/session')).toBe(false);
   });
 });
 

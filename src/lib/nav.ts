@@ -56,6 +56,12 @@ export function nextByDirection(from: Box, candidates: Box[], dir: Direction): n
   return best;
 }
 
+// B goes back everywhere except Home (the app root, nothing meaningful behind it) and
+// the session screen, where a stray press must not abandon a running workout.
+export function canGoBack(pathname: string): boolean {
+  return pathname !== '/' && pathname !== '/session';
+}
+
 // Same active-page rule as the sidebar: Home is exact, other sections include sub-pages.
 function sectionIndex(hrefs: string[], pathname: string): number {
   return hrefs.findIndex((h) =>
