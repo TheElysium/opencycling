@@ -56,7 +56,8 @@ Tauri v2 desktop app: SvelteKit 5 (runes) frontend + Rust backend.
 ## Key constraints
 
 - BLE filtering is by device name prefix (`D500`, `Polar`), not UUID — UUID filtering is unreliable
-  on Windows WinRT.
+  on Windows WinRT. Exception: Zwift Click units are identified by their Zwift manufacturer data
+  (company id `0x094A`), which also tells the left unit from the right one.
 - Tests live in the same file (`#[cfg(test)]`), no separate test files.
 - Actors (Ble/Db/Session) are not unit-tested — manual/integration only.
 - Docs (issues, PRD, specs) in English; conversation with the author is in French.

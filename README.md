@@ -27,6 +27,7 @@ Get the latest installer from the **[Releases page](https://github.com/TheElysiu
 - Session history with power graph and zone breakdowns
 - TCX export and optional Strava upload ([setup](docs/strava-setup.md))
 - Optional webcam aero-position detection (offline)
+- Hands-free navigation with a Zwift Click V2: D-pad moves focus, A confirms, B goes back, **+** / **−** switch page
 
 <table>
   <tr>
@@ -50,6 +51,8 @@ Get the latest installer from the **[Releases page](https://github.com/TheElysiu
 
 Any BLE **FTMS** trainer and **HRS** heart-rate strap should work. Verified so far: Decathlon D500 (trainer) and Polar H9/H10/OH1 (HR). ERG only: no free-ride or slope mode.
 Devices are matched by name prefix (`D500`, `Polar`), so other brands may need a small code change (see `AGENTS.md`).
+
+The **Zwift Click V2** (the two-unit version) connects from the home page, one unit at a time or both with a single Connect, and only drives navigation here (no gear shifting). It is verified on Linux with a real device, not yet on Windows. Zwift locks the left unit (D-pad and **−**), so it may go silent after about a minute; the right unit is unaffected. Connection is manual and not remembered, there is no auto-reconnect, and the simulation mode does not emulate it.
 
 ## Contributing
 
