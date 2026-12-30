@@ -106,9 +106,8 @@ impl<R: Runtime> BleActor<R> {
         let _ = reply.send(Ok(()));
     }
 
-    // One live unit per side: a new connection replaces the old entry. The old link is
-    // only closed when it is a different peripheral, otherwise we would hang up the
-    // connection we just opened (reconnecting the same unit).
+    // One live unit per side. Only close the old link if it is another peripheral:
+    // reconnecting the same unit would otherwise hang up the connection just opened.
     async fn replace_controller(&mut self, new: ConnectedController) {
         if let Some(index) = self.controllers.iter().position(|c| c.side == new.side) {
             let old = self.controllers.remove(index);
@@ -187,9 +186,8 @@ fn find_characteristic(
         .ok_or_else(|| AppError::CharacteristicNotFound(uuid.to_string()))
 }
 
-// Owns the stream and the edge tracker: the unit repeats its pressed set while a
-// button is held, the frontend only wants press/release edges. Edges use `send().await`
-// (not try_send) because a dropped release would leave a button stuck down.
+// Turns the repeated pressed set into press/release edges. Edges use `send().await`,
+// not try_send: a dropped release would leave a button stuck down.
 async fn forward_keypad<S>(side: ControllerSide, mut stream: S, tx: MpscSender<ParsedNotifications>)
 where
     S: futures::Stream<Item = ValueNotification> + Unpin,

@@ -1,9 +1,5 @@
-//! Zwift Click V2 protocol: pure parsing, no I/O.
-//!
-//! Unofficial reverse engineering of Zwift's proprietary protocol.
-//! After a plain `RideOn` handshake the keypad notifications are unencrypted protobuf
-//! (the ECDH/AES-CCM layer only applies to Zwift Play). The left unit is locked to
-//! Zwift and goes silent after ~1 min; the right unit is not.
+//! Zwift Click V2 protocol (unofficial): pure parsing, no I/O. After a plain `RideOn`
+//! the keypad is unencrypted protobuf; Zwift locks the left unit, not the right one.
 
 use crate::errors::AppError;
 use serde::{Deserialize, Serialize};
@@ -41,9 +37,8 @@ pub enum ControllerButton {
     Plus,
 }
 
-/// Bit in the keypad button map for each button, per unit. A bit is *clear* while
-/// the button is pressed. Verified on a real Click V2 (all ten buttons, on Linux);
-/// community sources disagree on the Z and shift bits, so recheck them if firmware changes.
+/// Keypad bit per button; a bit is *clear* while pressed. Verified on a real Click V2
+/// (Linux): community sources disagree on Z and the shift bits, so recheck on new firmware.
 const LEFT_UNIT: [(ControllerButton, u32); 5] = [
     (ControllerButton::Left, 0x0001),
     (ControllerButton::Up, 0x0002),
@@ -69,9 +64,8 @@ pub fn side_from_manufacturer_data(data: &HashMap<u16, Vec<u8>>) -> Option<Contr
     }
 }
 
-/// Decode one notification. `Ok(Some(buttons))` is the full set currently pressed
-/// (the device repeats it while held); `Ok(None)` is any other message (idle,
-/// battery, handshake echo) that carries no button state.
+/// Decode one notification: `Some(buttons)` is the full pressed set (repeated while held),
+/// `None` any message without button state (idle, battery, handshake echo).
 pub fn parse_controller_message(
     side: ControllerSide,
     packet: &[u8],
