@@ -3,8 +3,9 @@
   import { onMount } from 'svelte';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import {House, History, Settings, Bike, CalendarDays, FlaskConical} from '@lucide/svelte';
-  import type { BleError } from '#lib/bindings';
+  import type { BleError, ControllerButtonEvent, ControllerSide } from '#lib/bindings';
   import { commands } from '#lib/bindings';
+  import { controllers } from '#lib/controller.svelte';
   import { ble, kindFromWire, type BleMetrics, type DeviceStatus, type DeviceWire, type ReconnectState, type ReconnectStatus } from '#lib/ble.svelte';
   import { session, type SessionMetrics } from '#lib/session.svelte';
   import { checkForUpdate } from '#lib/updater';
@@ -80,7 +81,16 @@
     }).then(track);
 
     listen<BleError>('ble_error', (e) => {
-      ble.setError(e.payload.device === 'trainer' ? 'Trainer' : 'Hrm', e.payload.message);
+      if (e.payload.device === 'controller') controllers.error = e.payload.message;
+      else ble.setError(e.payload.device === 'trainer' ? 'Trainer' : 'Hrm', e.payload.message);
+    }).then(track);
+
+    listen<ControllerButtonEvent>('controller_button', (e) => {
+      controllers.ingestButton(e.payload);
+    }).then(track);
+
+    listen<ControllerSide>('controller_disconnected', (e) => {
+      controllers.markDisconnected(e.payload);
     }).then(track);
 
     listen<SessionMetrics>('session_metrics', (e) => {
