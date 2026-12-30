@@ -1,5 +1,5 @@
 use crate::ble::sim;
-use crate::ble::{BleActorHandle, BleEvent, BleMetrics, DeviceInfo, DeviceKind};
+use crate::ble::{BleActorHandle, BleEvent, BleMetrics, ControllerSide, DeviceInfo, DeviceKind};
 use crate::db::{DbActorHandle, KnownDevices, SessionCard, SessionDetail, Settings, StravaAuth};
 use crate::errors::AppError;
 use crate::plan::{
@@ -64,6 +64,26 @@ async fn connect_hrm(
     device_id: String,
 ) -> Result<(), AppError> {
     state.connect_hrm(device_id).await
+}
+
+// A Click V2 is two separate peripherals: the frontend connects each unit on its own
+// (the side comes from the scan result) and disconnects it by side.
+#[tauri::command]
+#[specta::specta]
+async fn connect_controller(
+    state: tauri::State<'_, BleActorHandle>,
+    device_id: String,
+) -> Result<(), AppError> {
+    state.connect_controller(device_id).await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn disconnect_controller(
+    state: tauri::State<'_, BleActorHandle>,
+    side: ControllerSide,
+) -> Result<(), AppError> {
+    state.disconnect_controller(side).await
 }
 
 // A session that is not yet finalized (WaitingForRider / Running / Paused) still holds
@@ -655,6 +675,8 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             connect_hrm,
             disconnect_trainer,
             disconnect_hrm,
+            connect_controller,
+            disconnect_controller,
             retry_reconnect,
             set_target_power,
             sim_available,
@@ -698,6 +720,9 @@ fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         .typ::<crate::ble::BleMetrics>()
         .typ::<crate::ble::BleError>()
         .typ::<crate::ble::BleReconnect>()
+        // `controller_button` payload; `controller_disconnected` carries a bare ControllerSide
+        // and means every button of that side is released.
+        .typ::<crate::ble::ControllerButtonEvent>()
         .typ::<crate::session::SessionMetrics>()
         // The frontend has always treated i64/u32 ids and counters as plain `number`
         // (session ids, athlete ids, durations). Emit `number` instead of `bigint` so

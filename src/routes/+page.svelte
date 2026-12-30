@@ -2,9 +2,11 @@
   import { onMount } from 'svelte';
   import { fade, slide } from 'svelte/transition';
   import { goto } from '$app/navigation';
-  import { Search, LoaderCircle, Plug2, Heart, Activity, Gauge } from '@lucide/svelte';
+  import { Search, LoaderCircle, Plug2, Heart, Activity, Gauge, Gamepad2 } from '@lucide/svelte';
   import { commands, type DeviceInfo, type KnownDevices } from '#lib/bindings';
   import { ble, disconnectDevice, type DeviceKind, type DeviceStatus, type ReconnectState } from '#lib/ble.svelte';
+  import { controllers } from '#lib/controller.svelte';
+  import { BUTTON_SYMBOLS, SIDES, UNIT_BUTTONS } from '#lib/controller';
   import { autoConnectCandidates } from '#lib/devices';
   import { toMessage } from '#lib/format';
   import TodayCard from '#lib/components/TodayCard.svelte';
@@ -57,6 +59,7 @@
     scanError = null;
     ble.trainerError = null;
     ble.hrmError = null;
+    controllers.beginScan();
 
     if (ble.trainerStatus !== 'connected') {
       ble.trainerStatus = 'scanning';
@@ -90,6 +93,7 @@
         ble.hrmStatus = 'not_found';
       }
 
+      controllers.applyScan(devices);
       await autoConnectFrom(devices);
     } catch (e) {
       scanError = toMessage(e);
@@ -162,6 +166,13 @@
   let bothNotFound = $derived(
     ble.trainerStatus === 'not_found' && ble.hrmStatus === 'not_found' && !scanning
   );
+  const unitStatuses = $derived(SIDES.map((s) => controllers.unit(s).status));
+  const clickDetected = $derived(unitStatuses.includes('detected'));
+  const clickConnected = $derived(unitStatuses.includes('connected'));
+  const clickNotFound = $derived(unitStatuses.every((s) => s === 'not_found'));
+  const clickDisconnected = $derived(unitStatuses.includes('disconnected'));
+  // The left unit is locked to Zwift: worth saying so whenever it is in play.
+  const leftInPlay = $derived(['detected', 'connecting', 'connected'].includes(controllers.Left.status));
   let anyConnected = $derived(
     ble.trainerStatus === 'connected' || ble.hrmStatus === 'connected'
   );
@@ -279,6 +290,64 @@
         {/if}
         {#if ble.hrmError}
           <p class="error" transition:slide={{ duration: 200 }}>{ble.hrmError}</p>
+        {/if}
+      </div>
+
+      <div class="card device-card">
+        <div class="card-header">
+          <div class="device-info">
+            <span class="device-label">
+              <Gamepad2 size={16} aria-hidden="true" /> Zwift Click
+              <span class="optional">Optional</span>
+            </span>
+          </div>
+        </div>
+        {#each SIDES as side (side)}
+          {@const unit = controllers.unit(side)}
+          <div class="unit-row">
+            <div class="card-header">
+              <div class="device-info">
+                <span class="unit-side">{side} unit</span>
+                {#if unit.name}
+                  <span class="device-name unit-name">{unit.name}</span>
+                {/if}
+              </div>
+              <div class="status">
+                <span class="dot" class:pulse-dot={unit.status === 'scanning'} style="background: {statusColor(unit.status)}"></span>
+                <span class="status-text" style="color: {statusColor(unit.status)}">{statusLabels[unit.status]}</span>
+              </div>
+            </div>
+            {#if unit.status === 'connected'}
+              <div class="keys" transition:slide={{ duration: 200 }}>
+                {#each UNIT_BUTTONS[side] as button (button)}
+                  <span class="key" class:down={unit.pressed.includes(button)}>{BUTTON_SYMBOLS[button]}</span>
+                {/each}
+                <span class="last-key">Last: {unit.lastPressed ? BUTTON_SYMBOLS[unit.lastPressed] : '—'}</span>
+              </div>
+            {/if}
+          </div>
+        {/each}
+        {#if clickNotFound}
+          <p class="hint" transition:slide={{ duration: 200 }}>No Zwift Click detected. Sessions work without it.</p>
+        {/if}
+        {#if clickDisconnected}
+          <p class="hint" transition:slide={{ duration: 200 }}>Zwift Click disconnected. Scan to reconnect.</p>
+        {/if}
+        {#if leftInPlay}
+          <p class="hint" transition:slide={{ duration: 200 }}>Zwift locks the left unit: it stops sending after about a minute. The right unit is not affected.</p>
+        {/if}
+        {#if clickDetected || clickConnected}
+          <div class="card-actions" transition:slide={{ duration: 200 }}>
+            {#if clickDetected}
+              <button onclick={() => controllers.connectAll()} class="btn-primary">Connect</button>
+            {/if}
+            {#if clickConnected}
+              <button onclick={() => controllers.disconnectAll()} class="btn-ghost">Disconnect</button>
+            {/if}
+          </div>
+        {/if}
+        {#if controllers.error}
+          <p class="error" transition:slide={{ duration: 200 }}>{controllers.error}</p>
         {/if}
       </div>
     </div>
@@ -457,6 +526,52 @@
     border-radius: 50%;
     display: inline-block;
     transition: background 0.2s ease;
+  }
+
+  .unit-row {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .unit-side {
+    font-size: 0.88rem;
+    font-weight: 500;
+  }
+
+  .unit-name { margin-left: 0; }
+
+  .keys {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .key {
+    min-width: 1.8rem;
+    padding: 0.2rem 0.4rem;
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    transition: background 0.08s ease, color 0.08s ease, border-color 0.08s ease;
+  }
+
+  .key.down {
+    color: var(--text);
+    background: color-mix(in srgb, var(--status-ok) 25%, transparent);
+    border-color: var(--status-ok);
+  }
+
+  .last-key {
+    margin-left: auto;
+    font-size: 0.8rem;
+    color: var(--muted);
   }
 
   .status-text {

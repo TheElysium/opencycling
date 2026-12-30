@@ -12,6 +12,8 @@ export const commands = {
 	connectHrm: (deviceId: string) => __TAURI_INVOKE<null>("connect_hrm", { deviceId }),
 	disconnectTrainer: () => __TAURI_INVOKE<null>("disconnect_trainer"),
 	disconnectHrm: () => __TAURI_INVOKE<null>("disconnect_hrm"),
+	connectController: (deviceId: string) => __TAURI_INVOKE<null>("connect_controller", { deviceId }),
+	disconnectController: (side: ControllerSide) => __TAURI_INVOKE<null>("disconnect_controller", { side }),
 	retryReconnect: (kind: DeviceKind) => __TAURI_INVOKE<null>("retry_reconnect", { kind }),
 	setTargetPower: (watts: number) => __TAURI_INVOKE<null>("set_target_power", { watts }),
 	simAvailable: () => __TAURI_INVOKE<boolean>("sim_available"),
@@ -83,12 +85,29 @@ export type BleReconnect = {
 	attempt: number | null,
 };
 
+export type ControllerButton = "Up" | "Down" | "Left" | "Right" | "Y" | "Z" | "A" | "B" | "Minus" | "Plus";
+
+/**  Payload of the `controller_button` event: one press or release edge. */
+export type ControllerButtonEvent = {
+	side: ControllerSide,
+	button: ControllerButton,
+	pressed: boolean,
+};
+
+/**  Which physical unit of the Click V2 a peripheral is. */
+export type ControllerSide = "Left" | "Right";
+
 export type DayMarker = "Past" | "Today" | "Future";
 
 export type DeviceInfo = {
 	id: string,
 	name: string,
 	kind: DeviceKind | null,
+	/**
+	 *  Set for a Zwift Click V2 unit. Controllers are deliberately not a `DeviceKind`:
+	 *  they carry no metrics, never join a session and have no known-device slot.
+	 */
+	controller: ControllerSide | null,
 };
 
 export type DeviceKind = "Trainer" | "Hrm";

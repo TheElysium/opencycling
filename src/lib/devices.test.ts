@@ -3,7 +3,7 @@ import { matchKnownDevice, autoConnectCandidates } from './devices';
 import type { DeviceInfo } from './bindings';
 
 function dev(id: string, name: string, kind: DeviceInfo['kind'] = null): DeviceInfo {
-  return { id, name, kind };
+  return { id, name, kind, controller: null };
 }
 
 describe('matchKnownDevice', () => {

@@ -69,6 +69,14 @@ a {
   border-radius: 4px;
 }
 
+/* Controller navigation focuses elements programmatically, which does not always
+   trigger :focus-visible (e.g. after a mouse click); the attribute forces the ring. */
+[data-pad-nav] :focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .page {
   max-width: 560px;
 }

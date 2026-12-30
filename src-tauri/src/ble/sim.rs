@@ -248,6 +248,15 @@ impl<R: Runtime> SimActor<R> {
                 self.hr_bpm = SIM_HR_REST_BPM;
                 let _ = reply.send(Ok(()));
             }
+            // Controllers have no simulated counterpart: the sim only covers metrics.
+            BleCommand::ConnectController { reply, .. } => {
+                let _ = reply.send(Err(AppError::Other(
+                    "Zwift controllers are not available in simulation mode".to_string(),
+                )));
+            }
+            BleCommand::DisconnectController { reply, .. } => {
+                let _ = reply.send(Ok(()));
+            }
             BleCommand::SetTargetPower { watts } => self.last_target_w = Some(watts),
             BleCommand::SessionEnded => self.last_target_w = None,
             BleCommand::RetryReconnect { kind } => self.handle_retry_reconnect(kind),
@@ -478,11 +487,13 @@ fn sim_scan_results() -> Vec<DeviceInfo> {
             id: SIM_TRAINER_ID.to_string(),
             name: "D500 SIM Trainer".to_string(),
             kind: Some(Trainer),
+            controller: None,
         },
         DeviceInfo {
             id: SIM_HRM_ID.to_string(),
             name: "Polar SIM HRM".to_string(),
             kind: Some(Hrm),
+            controller: None,
         },
     ]
 }
