@@ -42,8 +42,8 @@ pub enum ControllerButton {
 }
 
 /// Bit in the keypad button map for each button, per unit. A bit is *clear* while
-/// the button is pressed. Not yet verified on hardware: community sources disagree on
-/// the Z and shift bits, so these are the values to check first if a key misbehaves.
+/// the button is pressed. Verified on a real Click V2 (all ten buttons, on Linux);
+/// community sources disagree on the Z and shift bits, so recheck them if firmware changes.
 const LEFT_UNIT: [(ControllerButton, u32); 5] = [
     (ControllerButton::Left, 0x0001),
     (ControllerButton::Up, 0x0002),
